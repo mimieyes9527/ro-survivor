@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<title>RO 倖存者掛機 v2.4</title>
+<style>
+  body { font-family: sans-serif; background: #111; color: #fff; padding: 12px; font-size: 13px; line-height: 1.7; margin: 0; }
+  h1 { font-size: 15px; margin: 0 0 8px; }
+  label { display: block; }
+  input[type="number"], input[type="time"], select { width: 90px; background: #222; color: #fff; border: 1px solid #555; border-radius: 4px; padding: 2px 4px; }
+  select { width: 200px; }
+  button { padding: 6px 14px; margin: 6px 4px 0 0; border-radius: 6px; border: none; cursor: pointer; }
+  #ro-start { background: #2e7d32; color: #fff; }
+  #ro-stop { background: #555; color: #fff; }
+  #ro-canvas-test { background: #333; color: #fff; }
+  #ro-log { margin-top: 10px; max-height: 260px; overflow: auto; font-size: 12px; color: #ccc; border-top: 1px solid #333; padding-top: 6px; }
+  .hint { font-size: 12px; color: #ccc; }
+  #ro-warn { display: none; color: #ffb74d; font-size: 12px; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+  <h1>RO 倖存者掛機 v2.4</h1>
+  <div id="ro-warn">目前分頁不是遊戲頁面。請先開 https://ro.hans-webgametw.com/ 再按開始。</div>
+  <div>狀態：<span id="ro-status">未開始</span></div>
+  <div>階段：<span id="ro-stage">-</span></div>
+  <div>背包：<span id="ro-bag">-</span></div>
+  <label>停止時間 <input id="ro-stop-time" type="time" value="12:00"></label>
+  <label><input id="ro-stop-bag" type="checkbox" checked> 背包滿就停</label>
+  <label><input id="ro-flip-off" type="checkbox" checked> 翻牌特效關閉</label>
+  <label><input id="ro-move-sweep" type="checkbox" checked> 自動移動掃蕩撿拾</label>
+  <label>按鍵持續 <input id="ro-move-hold" type="number" value="600" step="50" min="50" max="5000"> ms</label>
+  <label>移動延遲 <input id="ro-move-delay" type="number" value="800" step="50" min="0" max="10000"> ms</label>
+  <label>隨機浮動 ±<input id="ro-move-jitter" type="number" value="150" step="50" min="0" max="2000"> ms</label>
+  <button id="ro-canvas-test">測試 Canvas 像素</button><br>
+  <label>裝備更換
+    <select id="ro-equip-mode">
+      <option value="manual">不自動更換裝備</option>
+      <option value="gs" selected>以戰力為主更換，排除已插卡裝備</option>
+    </select>
+  </label>
+  <label>選技階段
+    <select id="ro-phase">
+      <option value="job1" selected>一轉（舊規則，不用算分）</option>
+      <option value="pre_3rd">二轉過渡 pre_3rd</option>
+      <option value="post_3rd">三轉後 post_3rd（算分）</option>
+    </select>
+  </label>
+  <label><input id="ro-boss-mode" type="checkbox"> 打王模式（十字撕裂斬優先）</label>
+  <div class="hint">移動：方向鍵有效，自動移動掃蕩撿拾<br>
+  寶箱：傳說&gt;史詩&gt;稀有&gt;優良&gt;普通<br>
+  技能：一轉舊規則（範圍＞區域＞單體），3 轉後才用 BUILD_CONFIG 算分<br>
+  速度：進副本後按 V 開啟 2x<br>
+  天賦：一轉右側→伏擊，二轉偽裝，三轉左側迴旋斬／十字撕裂斬</div>
+  <button id="ro-start">開始</button>
+  <button id="ro-stop">停止</button>
+  <div id="ro-log"></div>
+  <script src="panel.js"></script>
+</body>
+</html>
