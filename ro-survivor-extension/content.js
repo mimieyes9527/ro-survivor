@@ -235,6 +235,25 @@
   const $x = xp => document.evaluate(xp, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
   const $xa = xp => { const r = document.evaluate(xp, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null); const a = []; for (let i = 0; i < r.snapshotLength; i++) a.push(r.snapshotItem(i)); return a; };
   const btn = t => $x(`//button[normalize-space()='${t}']`);
+  // 2026-12-23 修正：原本的 click() 只送一個 click 事件，若遊戲的按鈕是吃 pointerdown/mousedown
+  // 或藏起來的按鈕，點了等於沒點（實測：回到角色每 2 秒重複印一次、結算畫面關不掉）。
+  // 改成照真人點擊的完整事件序列 pointerdown→mousedown→mouseup→click，
+  // 且只點「看得見、沒 disabled」的按鈕。
+  function clickReal(el) {
+    if (!el || el.disabled) return false;
+    const opts = { bubbles: true, cancelable: true, view: window };
+    el.dispatchEvent(new PointerEvent('pointerdown', opts));
+    el.dispatchEvent(new MouseEvent('mousedown', opts));
+    el.dispatchEvent(new MouseEvent('mouseup', opts));
+    el.dispatchEvent(new MouseEvent('click', opts));
+    return true;
+  }
+  function visibleButtons(t) {
+    return $xa(`//button[normalize-space()='${t}']`).filter(b => {
+      const r = b.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && !b.disabled;
+    });
+  }
   const btnContains = t => $x(`//button[contains(.,'${t}')]`);
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -274,7 +293,7 @@
       document.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true }));
       log(`${label}：已按數字鍵 ${key} 選第 ${idx + 1} 張`);
     } else {
-      chosen.click();
+      clickReal(chosen);
       log(`${label}：已點擊第 ${idx + 1} 張`);
     }
   }
@@ -310,7 +329,7 @@
         document.dispatchEvent(new KeyboardEvent('keyup', { key: 'v', bubbles: true }));
         log('遊戲速度已按 V 鍵，待確認是否變成 2x（未驗證）');
       } else {
-        speedBtn.click();
+        clickReal(speedBtn);
         log('V 鍵沒切過去，改點遊戲速度按鈕');
       }
       return true;
@@ -322,18 +341,30 @@
     const text = document.body.innerText || '';
     if (text.includes('連線人數已滿')) {
       const closeBtn = btn('關閉');
-      if (closeBtn) { closeBtn.click(); log('連線人數已滿：已點關閉（不點重新連線）'); return true; }
+      if (closeBtn) { clickReal(closeBtn); log('連線人數已滿：已點關閉（不點重新連線）'); return true; }
     }
     if (text.includes('新版本')) {
       const later = btn('稍後');
-      if (later) { later.click(); log('新版本提示：已點稍後（不重新整理、不重新登入）'); return true; }
+      if (later) { clickReal(later); log('新版本提示：已點稍後（不重新整理、不重新登入）'); return true; }
     }
     return false;
   }
   // v1.2：死亡結算 → 點「回到角色」再開一局。結算面板會寫「Base Lv N」，先讀出升級與否再點。
+  // 2026-12-23 修正：找不到按鈕時 handleDeath 本來就回傳 false、什麼都不印，
+  // 所以 log 一直印代表按鈕「有找到」、DOM 抓到了，問題是點了沒反應。
+  // 現在只點看得見的按鈕，找不到看得見的就直接明說（數量、是否 disabled 都印出來），
+  // 點完由 step() 驗證結算畫面是否關掉，連續 3 次點不掉就停手、改等手動點。
+  let deathStuck = false, deathFailCount = 0;
   function handleDeath() {
-    const back = btn('回到角色');
-    if (!back) return false;
+    if (deathStuck) return false;
+    const all = $xa(`//button[normalize-space()='回到角色']`);
+    if (!all.length) { deathFailCount = 0; return false; }
+    const visible = visibleButtons('回到角色');
+    if (!visible.length) {
+      log(`陣亡結算：找到回到角色按鈕 ${all.length} 個，但全部看不見或 disabled，點了也沒用，停手等你手動確認畫面`);
+      deathStuck = true;
+      return false;
+    }
     const text = document.body.innerText || '';
     const m = text.match(/Base Lv\s*(\d+)/);
     if (m) {
@@ -343,7 +374,7 @@
       lastBaseLv = lv;
     }
     log('陣亡結算：點回到角色，準備再開一局');
-    back.click();
+    clickReal(visible[0]);
     return true;
   }
   // v1.2：回城 STR 自動加點（未驗證，第一次實測請盯著看）。
@@ -375,14 +406,14 @@
     if (!btn('離線玩')) { log('STR 檢查：不在大廳，跳過'); return false; }
     const charBtn = btnContains('角色');
     if (!charBtn) { log('STR 檢查：找不到角色按鈕，未執行加點'); return false; }
-    charBtn.click(); await sleep(1200);
+    clickReal(charBtn); await sleep(1200);
     let str = readStr();
     if (str === null) { log('STR 檢查：角色面板沒讀到 STR，未執行加點'); return false; }
     log(`STR 檢查：目前 STR ${str}，目標 ${CONFIG.strTarget}`);
     for (let i = 0; i < 10 && str < CONFIG.strTarget; i++) {
       const plus = findStrPlusBtn();
       if (!plus || plus.disabled) { log('STR 加點：找不到 STR 的 + 按鈕或已 disabled，停手'); break; }
-      plus.click(); await sleep(700);
+      clickReal(plus); await sleep(700);
       const after = readStr();
       if (after === null || after !== str + 1) { log(`STR 加點：點完 STR 沒變（${str}→${after}），停手`); break; }
       str = after; log(`STR 已加到 ${str}`);
@@ -451,7 +482,7 @@
     if (!document.body.innerText.includes('Level Up')) return false;
     setStatus('執行中', '選技能');
     const flip = $x(`//*[normalize-space()='翻牌特效關閉']`);
-    if (flip && flip.tagName === 'INPUT' && !flip.checked) flip.click();
+    if (flip && flip.tagName === 'INPUT' && !flip.checked) clickReal(flip);
     const popupBtns = $xa(`//button[contains(.,'範圍') or contains(.,'區域') or contains(.,'單體')]`);
     // v2.3：BUILD_CONFIG 是 3 轉設計，1 轉不套用。只有面板選 post_3rd（真的到 3 轉）才算分，
     // 其餘階段直接跳過算分、走舊規則（稀有度、範圍＞區域＞單體）。
@@ -498,33 +529,42 @@
     if (isBackpackFull()) return stopAuto('背包滿了');
     getBag();
     if (handlePrompts()) { await sleep(1000); return; }
-    if (handleDeath()) { await sleep(1500); return; }
+    if (handleDeath()) {
+      deathFailCount++;
+      if (deathFailCount >= 3) {
+        deathStuck = true;
+        log('回到角色連點 3 次結算畫面還在，停止自動點，改等你手動點回到角色再按開始');
+        return stopAuto('回到角色點不掉，等手動處理');
+      }
+      await sleep(1500); return;
+    }
+    deathFailCount = 0;
     if (pendingStrCheck && btn('離線玩')) { await allocateStrIfNeeded(); await sleep(800); return; }
     if (handleChest()) { await sleep(1000); return; }
     if (handleLevelUp()) { await sleep(1000); return; }
     const text = document.body.innerText || '';
     if (document.querySelector('input[type="password"]')) { setStatus('等待登入', '登入畫面'); return; }
-    if (btn('進入遊戲！')) { btn('進入遊戲！').click(); await sleep(1200); return; }
+    if (btn('進入遊戲！')) { clickReal(btn('進入遊戲！')); await sleep(1200); return; }
     if (text.includes(CONFIG.characterName) && btn('開始遊戲')) {
-      const c = btnContains(CONFIG.characterName); if (c) c.click();
-      await sleep(600); btn('開始遊戲').click(); await sleep(1500); return;
+      const c = btnContains(CONFIG.characterName); if (c) clickReal(c);
+      await sleep(600); clickReal(btn('開始遊戲')); await sleep(1500); return;
     }
-    if (btn('離線玩')) { btn('離線玩').click(); await sleep(1200); return; }
+    if (btn('離線玩')) { clickReal(btn('離線玩')); await sleep(1200); return; }
     const captain = btnContains('和船長說話');
-    if (captain) { captain.click(); await sleep(1200); return; }
+    if (captain) { clickReal(captain); await sleep(1200); return; }
     if (btn('第一章')) {
       const open = $xa(`//button[contains(.,'開放中')]`);
-      if (!open.length || text.includes('吉芬地下迷宮')) { btn('第一章').click(); await sleep(1000); return; }
-      open[open.length - 1].click(); await sleep(1000); return;
+      if (!open.length || text.includes('吉芬地下迷宮')) { clickReal(btn('第一章')); await sleep(1000); return; }
+      clickReal(open[open.length - 1]); await sleep(1000); return;
     }
-    if (btn('前往野外')) { btn('前往野外').click(); await sleep(1500); return; }
+    if (btn('前往野外')) { clickReal(btn('前往野外')); await sleep(1500); return; }
     const depart = btn('出發');
-    if (depart) { if (depart.disabled) return; depart.click(); log('已點：出發'); setStatus('掛機中', '掛機中'); await sleep(1500); return; }
+    if (depart) { if (depart.disabled) return; clickReal(depart); log('已點：出發'); setStatus('掛機中', '掛機中'); await sleep(1500); return; }
     // 進副本後確認 2 倍速（只在戰鬥畫面、無出發按鈕時檢查）
     ensureGameSpeed2x();
     // 撿取務必為全部：若不是，點一次切換
     const pickup = btnContains('撿取：');
-    if (pickup && !pickup.textContent.includes('全部')) { pickup.click(); log('撿取已改回：全部'); }
+    if (pickup && !pickup.textContent.includes('全部')) { clickReal(pickup); log('撿取已改回：全部'); }
     // 戰鬥中（有撿取按鈕＝在野外）就按住方向鍵走一段掃蕩撿拾
     if (pickup) await moveSweep();
     setStatus('掛機中', '掛機中');
