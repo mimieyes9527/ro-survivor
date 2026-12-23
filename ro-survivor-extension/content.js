@@ -60,7 +60,7 @@
   if (!location.hostname.endsWith('ro.hans-webgametw.com')) return;
   if (window.__roAuto) { console.log('RO 自動化已在執行中'); return; }
   window.__roAuto = true;
-  const CONFIG = { characterName: '小H半套哥', stopTime: '12:00', checkIntervalMs: 2000, strTarget: 150 };
+  const CONFIG = { characterName: '如果走路會痛痛怎麼辦', stopTime: '12:00', checkIntervalMs: 2000, strTarget: 150 }; // 2026-12-23 截圖確認：新帳號 dogjian0520 的盜賊，舊角小H半套哥的帳號已停權
   // 擴充功能版：設定由側邊面板傳進來，預設值與 v2.4 面板相同。
   // 面板顯示在瀏覽器側邊欄（圖 2 的樣子：左邊遊戲、右邊面板），控制邏輯全部在這裡執行。
   const settings = { stopTime: '12:00', stopBag: true, flipOff: true, moveSweep: true,
@@ -230,11 +230,23 @@
   };
   const RARITY = ['傳說', '史詩', '稀有', '優良', '普通'];
   let running = false, timer = null, stage = '等待開始';
-  let lastBaseLv = 8; // 已知基準：2026-12-19 09:45 回城 Base Lv 8、STR 26、剩 2 點
+  let lastBaseLv = 1; // 2026-12-23 截圖確認：新角色 Base Lv 1（舊角基準 Lv 8 已不適用）
   let pendingStrCheck = false;
   const $x = xp => document.evaluate(xp, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
   const $xa = xp => { const r = document.evaluate(xp, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null); const a = []; for (let i = 0; i < r.snapshotLength; i++) a.push(r.snapshotItem(i)); return a; };
-  const btn = t => $x(`//button[normalize-space()='${t}']`);
+  // 2026-12-23 修正：遊戲是 SPA，升等／寶箱／結算等彈窗的按鈕可能一直掛在 DOM 裡、
+  // 只是用 CSS 藏起來。舊寫法只比文字，藏起來的按鈕也會被找到、點下去（實測：
+  // 登入畫面按開始後立刻印「寶箱已選：傳說：已點擊第 5 張」，但畫面上根本沒有寶箱）。
+  // 現在所有找按鈕的入口都只認「看得見、沒 disabled」的按鈕。
+  function isVisible(el) {
+    if (!el || el.disabled) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return false;
+    return true;
+  }
+  const btn = t => $xa(`//button[normalize-space()='${t}']`).find(isVisible) || null;
   // 2026-12-23 修正：原本的 click() 只送一個 click 事件，若遊戲的按鈕是吃 pointerdown/mousedown
   // 或藏起來的按鈕，點了等於沒點（實測：回到角色每 2 秒重複印一次、結算畫面關不掉）。
   // 改成照真人點擊的完整事件序列 pointerdown→mousedown→mouseup→click，
@@ -249,12 +261,9 @@
     return true;
   }
   function visibleButtons(t) {
-    return $xa(`//button[normalize-space()='${t}']`).filter(b => {
-      const r = b.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 && !b.disabled;
-    });
+    return $xa(`//button[normalize-space()='${t}']`).filter(isVisible);
   }
-  const btnContains = t => $x(`//button[contains(.,'${t}')]`);
+  const btnContains = t => $xa(`//button[contains(.,'${t}')]`).find(isVisible) || null;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   function log(m) { const t = new Date().toLocaleTimeString('zh-TW'); console.log('[RO-AUTO]', m); postToPanel({ type: 'ro-log', time: t, msg: m }); }
@@ -298,7 +307,7 @@
     }
   }
   function handleChest() {
-    const cards = $xa(`//button[contains(.,'普通') or contains(.,'優良') or contains(.,'稀有') or contains(.,'史詩') or contains(.,'傳說')]`);
+    const cards = $xa(`//button[contains(.,'普通') or contains(.,'優良') or contains(.,'稀有') or contains(.,'史詩') or contains(.,'傳說')]`).filter(isVisible);
     if (!cards.length) return false;
     for (const r of RARITY) {
       const c = cards.find(b => (b.textContent || '').includes(r));
@@ -390,7 +399,7 @@
     return m ? +m[1] : null;
   }
   function findStrPlusBtn() {
-    const plusBtns = $xa(`//button[normalize-space()='+']`);
+    const plusBtns = $xa(`//button[normalize-space()='+']`).filter(isVisible);
     for (const b of plusBtns) {
       let el = b;
       for (let i = 0; i < 4 && el; i++) {
@@ -483,7 +492,7 @@
     setStatus('執行中', '選技能');
     const flip = $x(`//*[normalize-space()='翻牌特效關閉']`);
     if (flip && flip.tagName === 'INPUT' && !flip.checked) clickReal(flip);
-    const popupBtns = $xa(`//button[contains(.,'範圍') or contains(.,'區域') or contains(.,'單體')]`);
+    const popupBtns = $xa(`//button[contains(.,'範圍') or contains(.,'區域') or contains(.,'單體')]`).filter(isVisible);
     // v2.3：BUILD_CONFIG 是 3 轉設計，1 轉不套用。只有面板選 post_3rd（真的到 3 轉）才算分，
     // 其餘階段直接跳過算分、走舊規則（稀有度、範圍＞區域＞單體）。
     const phaseVal = settings.phase || 'job1';
@@ -553,7 +562,7 @@
     const captain = btnContains('和船長說話');
     if (captain) { clickReal(captain); await sleep(1200); return; }
     if (btn('第一章')) {
-      const open = $xa(`//button[contains(.,'開放中')]`);
+      const open = $xa(`//button[contains(.,'開放中')]`).filter(isVisible);
       if (!open.length || text.includes('吉芬地下迷宮')) { clickReal(btn('第一章')); await sleep(1000); return; }
       clickReal(open[open.length - 1]); await sleep(1000); return;
     }
