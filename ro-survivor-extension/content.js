@@ -363,17 +363,22 @@
   // 所以 log 一直印代表按鈕「有找到」、DOM 抓到了，問題是點了沒反應。
   // 現在只點看得見的按鈕，找不到看得見的就直接明說（數量、是否 disabled 都印出來），
   // 點完由 step() 驗證結算畫面是否關掉，連續 3 次點不掉就停手、改等手動點。
-  let deathStuck = false, deathFailCount = 0;
+  let deathStuck = false, deathFailCount = 0, deathHiddenLogged = false;
   function handleDeath() {
     if (deathStuck) return false;
     const all = $xa(`//button[normalize-space()='回到角色']`);
-    if (!all.length) { deathFailCount = 0; return false; }
+    if (!all.length) { deathFailCount = 0; deathHiddenLogged = false; return false; }
     const visible = visibleButtons('回到角色');
     if (!visible.length) {
-      log(`陣亡結算：找到回到角色按鈕 ${all.length} 個，但全部看不見或 disabled，點了也沒用，停手等你手動確認畫面`);
-      deathStuck = true;
+      // 2026-12-23 修正：登入畫面也有 1 個藏起來的回到角色按鈕，這裡不能鎖死 deathStuck，
+      // 否則之後真的陣亡時也不會再點。只印一次就好，下次按鈕消失再出現時才重印。
+      if (!deathHiddenLogged) {
+        log(`陣亡結算：找到回到角色按鈕 ${all.length} 個，但全部看不見或 disabled（結算畫面沒真的開著），先跳過`);
+        deathHiddenLogged = true;
+      }
       return false;
     }
+    deathHiddenLogged = false;
     const text = document.body.innerText || '';
     const m = text.match(/Base Lv\s*(\d+)/);
     if (m) {
