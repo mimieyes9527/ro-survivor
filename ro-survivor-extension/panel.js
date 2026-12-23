@@ -58,6 +58,14 @@ async function refreshWarn() {
   return onGame;
 }
 
+// 2026-12-23 使用者要求：開始按鈕啟動後反灰（禁止重複點擊），按停止後才恢復，
+// 這樣一眼就能看出到底有沒有啟動。content.js 自己停下來時（到停止時間、背包滿、
+// 回到角色點不掉），也會回傳「已停止」狀態，面板收到就同樣恢復開始按鈕。
+function setRunningUI(running) {
+  $('ro-start').disabled = running;
+  $('ro-stop').disabled = !running;
+}
+
 $('ro-start').onclick = async () => {
   const settings = readSettings();
   await chrome.storage.local.set({ roSettings: settings });
@@ -65,11 +73,14 @@ $('ro-start').onclick = async () => {
   if (!res) {
     logLine(new Date().toLocaleTimeString('zh-TW'), '開始失敗：目前分頁不是遊戲頁面，請先開 ro.hans-webgametw.com');
     await refreshWarn();
+    return;
   }
+  setRunningUI(true);
 };
 
 $('ro-stop').onclick = async () => {
   await sendToGame({ type: 'ro-stop' });
+  setRunningUI(false);
 };
 
 $('ro-canvas-test').onclick = async () => {
@@ -95,6 +106,9 @@ chrome.runtime.onMessage.addListener(msg => {
     $('ro-status').textContent = msg.status;
     $('ro-stage').textContent = msg.stage || '-';
     $('ro-bag').textContent = msg.bag || '-';
+    // content.js 那邊停下來時（手動停止、到時間、背包滿、點不掉），開始按鈕恢復可按
+    if (msg.status === '已停止') setRunningUI(false);
+    else if (msg.status === '執行中' || msg.status === '掛機中' || msg.status === '等待登入') setRunningUI(true);
   }
 });
 
@@ -108,5 +122,8 @@ chrome.runtime.onMessage.addListener(msg => {
     $('ro-status').textContent = res.status;
     $('ro-stage').textContent = res.stage || '-';
     $('ro-bag').textContent = res.bag || '-';
+    setRunningUI(!!res.running);
+  } else {
+    setRunningUI(false);
   }
 })();
